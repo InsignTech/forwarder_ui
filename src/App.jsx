@@ -1,0 +1,1065 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { 
+  createTheme, 
+  ThemeProvider, 
+  CssBaseline, 
+  Container, 
+  Box, 
+  Typography, 
+  TextField, 
+  Button, 
+  Modal, 
+  CircularProgress, 
+  Alert, 
+  Paper,
+  AppBar,
+  Toolbar,
+  InputAdornment,
+  TableContainer,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+  Chip,
+  Select,
+  MenuItem,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  useTheme,
+  Pagination,
+  InputLabel,
+  FormControl
+} from '@mui/material';
+
+
+import { Info as InfoIcon } from '@mui/icons-material';
+
+import {
+  Logout as LogoutIcon,
+  Add as AddIcon,
+  Delete as DeleteIcon,
+  LocalShipping as ShipIcon,
+  Close as CloseIcon,
+  Person as UserIcon,
+  Lock as LockIcon,
+   CheckCircle, 
+  HourglassEmpty, 
+  Cancel, 
+  DoneAll, 
+  AssignmentTurnedIn, 
+  Block 
+} from '@mui/icons-material';
+import axios from 'axios';
+
+// --- CONFIGURATION AND API UTILITIES ---
+// IMPORTANT: Update this URL to match your local Node.js backend endpoint
+const API_BASE_URL = 'http://localhost:5000/tripbooking/';
+const MOCK_USER_ID = 'forwarder-admin-user';
+
+// API Functions
+const apiFetch = async (url, options = {}) => {
+  const defaultHeaders = {
+    'Content-Type': 'application/json',
+  };
+  // Implementing exponential backoff
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers: { ...defaultHeaders, ...options.headers },
+      });
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({ message: 'Network error or unparseable response.' }));
+        throw new Error(errorBody.message || `HTTP error! Status: ${response.status}`);
+      }
+      return response.json();
+    } catch (error) {
+      if (attempt < 2) {
+        // Wait 2^attempt seconds before retrying (1s, 2s)
+        await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 1000));
+      } else {
+        throw error;
+      }
+    }
+  }
+};
+
+/**
+ * Fetches trips with pagination parameters.
+ */
+
+
+
+
+const fetchTrips = async ({ page = 1, limit = 10, status = '' } = {}) => {
+  console.log("Fetching trips with params:", { page, limit, status });
+  const params = new URLSearchParams({ page, limit });
+  if (status) params.append('status', status);
+
+  const url = `${API_BASE_URL}app/get-all-tripbooking?${params.toString()}`;
+  return apiFetch(url);
+};
+
+
+const addTrip = async (tripData) => apiFetch(API_BASE_URL, {
+  method: 'POST',
+  body: JSON.stringify(tripData),
+});
+
+const deleteTrip = async (tripId) => apiFetch(`${API_BASE_URL}/${tripId}`, {
+  method: 'DELETE',
+});
+
+// Utility for simple date formatting
+const formatDate = (dateString) => {
+  if (!dateString) return 'N/A';
+  const date = new Date(dateString);
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
+// Define a custom theme to ensure consistency
+const theme = createTheme({
+  palette: {
+    primary: {
+      main: '#4f46e5', // Tailwind indigo-600 equivalent
+    },
+    secondary: {
+      main: '#f43f5e', // Tailwind red-500 equivalent
+    },
+    background: {
+      default: '#f9fafb', // Gray-50
+      paper: '#ffffff',
+    },
+  },
+  components: {
+    MuiButton: {
+      defaultProps: {
+        disableElevation: true,
+      },
+      styleOverrides: {
+        root: {
+          borderRadius: 12,
+        },
+      },
+    },
+    MuiTextField: {
+      styleOverrides: {
+        root: {
+          borderRadius: 12,
+        }
+      }
+    },
+    MuiPaper: {
+      styleOverrides: {
+        root: {
+          borderRadius: 16,
+        },
+      },
+    },
+    // Set default font family (Inter is a good modern choice)
+    MuiCssBaseline: {
+      styleOverrides: {
+        body: {
+          fontFamily: "'Inter', sans-serif",
+        },
+      },
+    },
+  },
+});
+
+// --- LOGIN SCREEN COMPONENT ---
+
+const LoginScreen = ({ onLogin, loading }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    setError('');
+    // Mock authentication
+    if (username === 'forwarder' && password === 'admin123') {
+      onLogin();
+    } else {
+     
+     setError('Invalid username or password.');
+    }
+  };
+
+  return (
+    <Box 
+      sx={{ 
+        minHeight: '100vh', 
+        display: 'flex', 
+        alignItems: 'center', 
+        justifyContent: 'center', 
+        bgcolor: 'background.default',
+        p: 2
+      }}
+    >
+      <Paper 
+        elevation={10} 
+        sx={{ 
+          width: '100%', 
+          maxWidth: 380, 
+          p: 4, 
+          display: 'flex', 
+          flexDirection: 'column', 
+          gap: 3 
+        }}
+      >
+        <Box sx={{ textAlign: 'center' }}>
+          <ShipIcon sx={{ fontSize: 48, color: 'primary.main', mb: 1 }} />
+          <Typography variant="h5" component="h2" fontWeight="bold">Forwarder Login</Typography>
+          <Typography variant="subtitle2" color="text.secondary">Container Management Panel</Typography>
+        </Box>
+        
+        {error && <Alert severity="error">{error}</Alert>}
+        
+        {loading && (
+          <Alert severity="info" icon={<CircularProgress size={20} color="inherit" />} sx={{ alignItems: 'center' }}>
+            Authenticating...
+          </Alert>
+        )}
+
+        <Box component="form" onSubmit={handleLogin} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <TextField
+            label="Username"
+            variant="outlined"
+            type="text"
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="forwarder"
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <UserIcon color="action" />
+                </InputAdornment>
+              ),
+            }}
+          />
+          <TextField
+            label="Password"
+            variant="outlined"
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="admin123"
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <LockIcon color="action" />
+                </InputAdornment>
+              ),
+            }}
+          />
+          
+          <Button
+            type="submit"
+            variant="contained"
+            color="primary"
+            size="large"
+            disabled={loading}
+            sx={{ mt: 1 }}
+          >
+            Sign In
+          </Button>
+        </Box>
+      </Paper>
+    </Box>
+  );
+};
+
+
+// --- TRIP FORM MODAL COMPONENT ---
+
+const initialFormState = {
+  companyNam: '',
+  type: 20, // Default to 20
+  destination: '',
+  date: new Date().toISOString().substring(0, 10), // YYYY-MM-DD
+  rate: 0,
+  contactName: '',
+  contactNumber: '',
+  remarks: '',
+};
+
+const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
+  const [formData, setFormData] = useState(initialFormState);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleChange = (e) => {
+    const { name, value, type } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      // Ensure rate and type are handled as numbers correctly
+      [name]: (name === 'rate' || name === 'type') ? Number(value) : value, 
+    }));
+  };
+
+  const generateTripId = () => {
+    // Generate next ID based on the highest existing ID number
+    const seq = lastTripId + 1;
+    return `TRIP-${String(seq).padStart(4, '0')}`;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    // Basic validation
+    if (!formData.partyName || !formData.destination || !formData.contactName || !formData.contactNumber) {
+      setError('Please fill out all required fields.');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const newTrip = {
+        ...formData,
+        tripBookingId: generateTripId(),
+        status: 'INQUEUE',
+        createdUserId: MOCK_USER_ID,
+        rate: Number(formData.rate) || 0,
+        type: Number(formData.type) || 20,
+      };
+
+      await addTrip(newTrip);
+
+      setFormData(initialFormState);
+      onTripAdded(); // Notify parent to refresh data
+      onClose();
+
+    } catch (err) {
+      console.error("Error adding document: ", err);
+      setError(`Failed to add trip: ${err.message}. Check your Node.js console.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      aria-labelledby="trip-modal-title"
+      aria-describedby="trip-modal-description"
+    >
+      <Box
+        component="form"
+        onSubmit={handleSubmit}
+        sx={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          width: { xs: '95%', sm: 400, md: 550 },
+          bgcolor: 'background.paper',
+          boxShadow: 24,
+          p: 4,
+          borderRadius: 4,
+          outline: 'none',
+        }}
+      >
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, borderBottom: '1px solid #eee' }}>
+          <Typography id="trip-modal-title" variant="h5" component="h2" sx={{ display: 'flex', alignItems: 'center', fontWeight: 'bold', color: 'primary.main' }}>
+            <AddIcon sx={{ mr: 1 }} />
+            Book New Trip
+          </Typography>
+          <Button onClick={onClose} sx={{ minWidth: 0, p: 1, borderRadius: '50%' }}>
+            <CloseIcon />
+          </Button>
+        </Box>
+
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
+
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+          <TextField
+            label="Party Name"
+            name="partyName"
+            value={formData.partyName}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+          />
+          <TextField
+            select
+            label="Container Type"
+            name="type"
+            value={formData.type}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+          >
+            <MenuItem value={20}>20 Feet</MenuItem>
+            <MenuItem value={40}>40 Feet</MenuItem>
+          </TextField>
+
+          <TextField
+            label="Destination"
+            name="destination"
+            value={formData.destination}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+          />
+          <TextField
+            label="Trip Date"
+            name="date"
+            type="date"
+            value={formData.date}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+            InputLabelProps={{ shrink: true }}
+          />
+
+          <TextField
+            label="Contact Name"
+            name="contactName"
+            value={formData.contactName}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+          />
+          <TextField
+            label="Contact Number"
+            name="contactNumber"
+            value={formData.contactNumber}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+          />
+          
+          <TextField
+            label="Rate (Currency)"
+            name="rate"
+            type="number"
+            value={formData.rate}
+            onChange={handleChange}
+            fullWidth
+            required
+            variant="outlined"
+            inputProps={{ min: 0 }}
+          />
+          <TextField
+            label="Remarks (Optional)"
+            name="remarks"
+            multiline
+            rows={2}
+            value={formData.remarks}
+            onChange={handleChange}
+            fullWidth
+            variant="outlined"
+            sx={{ gridColumn: { xs: 'span 1', sm: 'span 2' } }}
+          />
+        </Box>
+
+        <Box sx={{ pt: 3, display: 'flex', justifyContent: 'flex-end' }}>
+          <Button
+            onClick={onClose}
+            variant="outlined"
+            sx={{ mr: 2, color: 'text.primary', borderColor: 'grey.300' }}
+            disabled={loading}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            color="primary"
+            disabled={loading}
+            startIcon={loading ? <CircularProgress size={20} color="inherit" /> : <AddIcon />}
+          >
+            {loading ? 'Saving...' : 'Save Trip'}
+          </Button>
+        </Box>
+      </Box>
+    </Modal>
+  );
+};
+
+
+// --- TRIP MANAGEMENT TABLE/UI COMPONENT (PRESENTATIONAL) ---
+
+const TripManagement = ({ 
+  trips, 
+  onTripDeleted, 
+  triggerRefresh, 
+  currentPage, 
+  limit, 
+  totalPages, 
+  totalTrips, 
+  onPageChange, 
+  onLimitChange,
+  lastTripId,
+  statusFilter,      // <- use this
+  setStatusFilter,   // <- use this
+}) => {
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+
+
+const handleStatusChange = (value) => {
+  console.log(value)
+  setStatusFilter(value); // ✅ use the setter from props
+  triggerRefresh();       // Refresh data after changing status
+};
+
+
+  const [filter, setFilter] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState(null); // { id: string, bookingId: string }
+  const muiTheme = useTheme();
+const [viewDetails, setViewDetails] = useState(null);
+  // IMPORTANT: Filtering logic still applies to the currently *visible* page data, 
+  const filteredTrips = useMemo(() => {
+    const search = filter.toLowerCase();
+    return trips.filter(trip =>
+      trip.partyName?.toLowerCase().includes(search) ||
+      trip.destination?.toLowerCase().includes(search) ||
+      trip.tripBookingId?.toLowerCase().includes(search) ||
+      trip.contactName?.toLowerCase().includes(search)
+    ).sort((a, b) => new Date(b.date) - new Date(a.date));
+  }, [trips, filter]);
+
+
+
+
+  const handleDeleteConfirmed = useCallback(async () => {
+    if (!deleteConfirm) return;
+
+    const { id: tripId, bookingId: tripBookingId } = deleteConfirm;
+
+    try {
+      await deleteTrip(tripId);
+      console.log(`Trip ID ${tripBookingId} successfully deleted!`);
+      // After deletion, refresh the data. 
+      onTripDeleted(); 
+    } catch (e) {
+      console.error("Error removing document: ", e);
+      // In a real app, this would show a user-friendly error message box
+    } finally {
+      setDeleteConfirm(null);
+    }
+  }, [deleteConfirm, onTripDeleted]);
+
+const getStatusProps = (status) => {
+  switch (status?.toLowerCase()) {
+    case 'completed':
+      return { label: 'Completed', color: 'success', icon: <CheckCircle /> };
+    case 'inqueue':
+      return { label: 'In Queue', color: 'warning', icon: <HourglassEmpty /> };
+    case 'inprogress':
+      return { label: 'In Progress', color: 'info', icon: <AssignmentTurnedIn /> };
+    case 'accepted':
+      return { label: 'Accepted', color: 'primary', icon: <DoneAll /> };
+    case 'rejected':
+      return { label: 'Rejected', color: 'error', icon: <Block /> };
+    case 'allocated':
+      return { label: 'Allocated', color: 'secondary', icon: <DoneAll /> };
+    case 'cancelled':
+      return { label: 'Cancelled', color: 'error', icon: <Cancel /> };
+    case 'autocancelled':
+      return { label: 'Auto Cancelled', color: 'error', icon: <Cancel /> };
+    default:
+      return { label: 'Unknown', color: 'default' };
+  }
+};
+  // Custom Card Row for Mobile Responsiveness
+  const MobileTripCard = ({ trip }) => {
+    const statusProps = getStatusProps(trip.status);
+
+    return (
+      <Paper elevation={4} sx={{ p: 2, mb: 2, display: { md: 'none' } }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid', borderColor: 'grey.200', pb: 1, mb: 1 }}>
+          <Typography variant="h6" color="primary">
+            {trip.tripBookingId || 'N/A'}
+          </Typography>
+          <Chip
+            label={statusProps.label}
+            color={statusProps.color}
+            size="small"
+            icon={statusProps.icon}
+          />
+        </Box>
+        
+        <Typography variant="body2"><Box component="span" fontWeight="bold">Company:</Box> {trip.companyId.name}</Typography>
+        <Typography variant="body2"><Box component="span" fontWeight="bold">Destination:</Box> {trip.destination}</Typography>
+        <Typography variant="body2"><Box component="span" fontWeight="bold">Type:</Box> {trip.type}' Container</Typography>
+        <Typography variant="body2"><Box component="span" fontWeight="bold">Date:</Box> {formatDate(trip.date)}</Typography>
+       <Box sx={{ textAlign: 'right', pt: 1 }}>
+  <Button
+    variant="outlined"
+    color="primary"
+    size="small"
+    startIcon={<InfoIcon />}
+    onClick={() => setViewDetails(trip)}
+    sx={{ mr: 1 }}
+  >
+    Details
+  </Button>
+
+  <Button
+    variant="outlined"
+    color="secondary"
+    size="small"
+    startIcon={<DeleteIcon />}
+    onClick={() => setDeleteConfirm({ id: trip.id, bookingId: trip.tripBookingId })}
+  >
+    Delete
+  </Button>
+</Box>
+
+      </Paper>
+    );
+  };
+
+
+  return (
+    <Box sx={{ p: { xs: 2, sm: 3, lg: 4 } }}>
+      <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: '800', display: 'flex', alignItems: 'center', color: 'text.primary' }}>
+        <ShipIcon sx={{ mr: 2, fontSize: 36, color: 'primary.main' }} />
+        Trip Management Dashboard
+      </Typography>
+
+     <Box
+  sx={{
+    display: 'flex',
+    flexDirection: { xs: 'column', sm: 'row' },
+    justifyContent: 'space-between',
+    alignItems: { xs: 'stretch', sm: 'center' },
+    mb: 3,
+    gap: 2,
+  }}
+>
+  {/* Search Bar */}
+  <TextField
+    type="search"
+    placeholder="Search by ID, Party, or Destination..."
+    value={filter}
+    onChange={(e) => setFilter(e.target.value)}
+    sx={{ width: { xs: '100%', sm: 300 } }}
+    variant="outlined"
+    size="small"
+  />
+
+  {/* Status Filter */}
+  <FormControl size="small" sx={{ minWidth: 180 }}>
+    <InputLabel>Status</InputLabel>
+    <Select
+      label="Status"
+      value={statusFilter}
+      onChange={(e) => handleStatusChange(e.target.value)}
+    >
+      <MenuItem value="">All</MenuItem>
+      <MenuItem value="inqueue">In Queue</MenuItem>
+      <MenuItem value="inprogress">In Progress</MenuItem>
+      <MenuItem value="accepted">Accepted</MenuItem>
+      <MenuItem value="allocated">Allocated</MenuItem>
+      <MenuItem value="completed">Completed</MenuItem>
+      <MenuItem value="rejected">Rejected</MenuItem>
+      <MenuItem value="cancelled">Cancelled</MenuItem>
+      <MenuItem value="autocancelled">Auto Cancelled</MenuItem>
+    </Select>
+  </FormControl>
+
+  {/* Add Trip Button */}
+  <Button
+    onClick={() => setIsModalOpen(true)}
+    variant="contained"
+    color="primary"
+    startIcon={<AddIcon />}
+    sx={{
+      py: 1.5,
+      px: 3,
+      fontWeight: 'bold',
+      '&:hover': { transform: 'scale(1.02)' },
+      transition: 'transform 0.2s',
+    }}
+  >
+    Add New Trip
+  </Button>
+</Box>
+
+      
+      {/* Trip List - Table for Desktop, Cards for Mobile */}
+      <Paper elevation={3}>
+        <TableContainer sx={{ display: { xs: 'none', md: 'block' } }}>
+          <Table stickyHeader>
+            <TableHead>
+              <TableRow sx={{ bgcolor: muiTheme.palette.grey[100] }}>
+                {['Trip ID', 'Company Name', 'Destination', 'Type', 'Date', 'Status', 'Actions'].map((header) => (
+                  <TableCell key={header} align={header === 'Status' || header === 'Actions' ? 'right' : 'left'} sx={{ fontWeight: 'bold', color: muiTheme.palette.text.secondary }}>
+                    {header}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {filteredTrips.length > 0 ? (
+                filteredTrips.map((trip) => {
+                  const statusProps = getStatusProps(trip.status);
+                  return (
+                  <TableRow key={trip.id} hover>
+  <TableCell component="th" scope="row">{trip.tripBookingId || 'N/A'}</TableCell>
+  <TableCell>{trip.companyId.name}</TableCell>
+  <TableCell>{trip.destination}</TableCell>
+  <TableCell>{trip.type}'</TableCell>
+  <TableCell>{formatDate(trip.date)}</TableCell>
+  <TableCell align="right">
+    <Chip
+      label={statusProps.label}
+      color={statusProps.color}
+      size="small"
+    />
+  </TableCell>
+  <TableCell align="right">
+    {/* Info/View Icon */}
+    <Button
+      color="primary"
+      size="small"
+      onClick={() => setViewDetails(trip)}
+      sx={{ p: 1, minWidth: 0, borderRadius: '50%', mr: 1 }}
+    >
+      <InfoIcon />
+    </Button>
+
+    {/* Delete Icon */}
+    <Button
+      color="error"
+      size="small"
+      onClick={() => setDeleteConfirm({ id: trip.id, bookingId: trip.tripBookingId })}
+      sx={{ p: 1, minWidth: 0, borderRadius: '50%' }}
+    >
+      <DeleteIcon />
+    </Button>
+  </TableCell>
+</TableRow>
+
+                  );
+                })
+              ) : (
+                <TableRow>
+                  <TableCell colSpan={7} align="center" sx={{ py: 5 }}>
+                    <Typography color="text.secondary">
+                      {filter ? "No trips match your search criteria on this page." : "No trips loaded. Ensure your Node.js API is running at " + API_BASE_URL}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
+      
+      {/* Mobile Cards View */}
+      <Box sx={{ mt: 3, display: { xs: 'block', md: 'none' } }}>
+        {filteredTrips.length > 0 ? (
+          filteredTrips.map((trip) => <MobileTripCard key={trip.id} trip={trip} />)
+        ) : (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            {filter ? "No trips match your search criteria on this page." : "No trips loaded. Ensure your Node.js API is running at " + API_BASE_URL}
+          </Alert>
+        )}
+      </Box>
+
+      {/* --- PAGINATION CONTROLS --- */}
+      {totalTrips > 0 && (
+        <Box sx={{ 
+          mt: 3, 
+          display: 'flex', 
+          justifyContent: { xs: 'center', md: 'space-between' }, 
+          alignItems: 'center', 
+          flexDirection: { xs: 'column', md: 'row' },
+          gap: 2
+        }}>
+          {/* Rows per page selector and total count */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <Typography variant="body2" color="text.secondary">Rows per page:</Typography>
+            <Select
+              value={limit}
+              onChange={onLimitChange}
+              size="small"
+              sx={{ borderRadius: 3, fontWeight: 'bold' }}
+            >
+              {[5, 10, 25, 50].map((pageSize) => (
+                <MenuItem key={pageSize} value={pageSize}>
+                  {pageSize}
+                </MenuItem>
+              ))}
+            </Select>
+            <Typography variant="body2" color="text.secondary">
+              {totalTrips} Total Trips
+            </Typography>
+          </Box>
+
+          {/* Pagination component */}
+          <Pagination
+            count={totalPages}
+            page={currentPage}
+            onChange={onPageChange}
+            color="primary"
+            showFirstButton 
+            showLastButton
+            shape="rounded"
+            size="large"
+          />
+        </Box>
+      )}
+
+<Dialog
+  open={!!viewDetails}
+  onClose={() => setViewDetails(null)}
+  maxWidth="sm"
+  fullWidth
+>
+  <DialogTitle>Trip Details: {viewDetails?.tripBookingId}</DialogTitle>
+  <DialogContent dividers>
+    {viewDetails && (
+      <Box sx={{ display: 'grid', gap: 1 }}>
+        {Object.entries(viewDetails).map(([key, value]) => (
+          <Typography key={key} variant="body2">
+            <strong>{key}:</strong> {value ? value.toString() : 'N/A'}
+          </Typography>
+        ))}
+      </Box>
+    )}
+  </DialogContent>
+  <DialogActions>
+    <Button onClick={() => setViewDetails(null)} variant="outlined">Close</Button>
+  </DialogActions>
+</Dialog>
+
+
+      <TripFormModal 
+        isOpen={isModalOpen} 
+        onClose={() => setIsModalOpen(false)} 
+        onTripAdded={triggerRefresh}
+        lastTripId={lastTripId}
+      />
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={!!deleteConfirm}
+        onClose={() => setDeleteConfirm(null)}
+      >
+        <DialogTitle sx={{ color: 'error.main' }}>Confirm Deletion</DialogTitle>
+        <DialogContent dividers>
+          <Typography>
+            Are you sure you want to delete Trip ID **{deleteConfirm?.bookingId}**? This action cannot be undone.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteConfirm(null)} variant="outlined">
+            Cancel
+          </Button>
+          <Button onClick={handleDeleteConfirmed} color="error" variant="contained" autoFocus>
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+};
+
+
+// --- DASHBOARD COMPONENT (CONTAINER/LOGIC) ---
+// This component handles all state management and data fetching for the trips.
+
+const Dashboard = ({ handleLogout }) => {
+  const [trips, setTrips] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [triggerFetch, setTriggerFetch] = useState(0); 
+  // --- PAGINATION STATE ---
+  const [currentPage, setCurrentPage] = useState(1);
+  const [limit, setLimit] = useState(10); // Default items per page
+  const [totalTrips, setTotalTrips] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  // --------------------------
+const [statusFilter, setStatusFilter] = useState('');
+
+  const userId = MOCK_USER_ID;
+
+ const triggerRefresh = useCallback(() => {
+  setTriggerFetch(prev => prev + 1);
+  setCurrentPage(1); 
+}, []);
+
+
+  // Handlers for pagination controls
+  const handlePageChange = useCallback((event, value) => {
+    setCurrentPage(value);
+  }, []);
+
+  const handleLimitChange = useCallback((event) => {
+    const newLimit = Number(event.target.value);
+    setLimit(newLimit);
+    // Reset to page 1 whenever the limit changes
+    setCurrentPage(1);
+  }, []);
+
+  // Data Fetching (runs on mount and when triggerFetch, currentPage, or limit changes)
+useEffect(() => {
+  const loadTrips = async () => {
+    setLoading(true);
+    try {
+      console.log("Loading trips with:", { currentPage, limit, statusFilter });
+      const data = await fetchTrips({ 
+        page: currentPage, 
+        limit,
+        status: statusFilter // ✅ Pass the status here
+      });
+
+      setTrips(data.data.trips || []);
+      setTotalTrips(data.data.total || 0);
+      setTotalPages(data.data.totalPages || 0);
+      setCurrentPage(data.data.page || 1);
+
+    } catch (e) {
+      console.error("Failed to load trips from API:", e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  loadTrips();
+}, [triggerFetch, currentPage, limit, statusFilter]); // ✅ include statusFilter
+
+  // Find the highest numerical ID for client-side trip ID simulation
+  const lastTripId = useMemo(() => {
+    // This is a naive client-side implementation. In a real app, the server would provide the last ID.
+    return trips.reduce((max, trip) => {
+      if (!trip.tripBookingId) return max;
+      const match = trip.tripBookingId.match(/TRIP-(\d+)/);
+      const idNum = match ? parseInt(match[1], 10) : 0;
+      return idNum > max ? idNum : max;
+    }, 0);
+  }, [trips]);
+
+
+  return (
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+      
+      {/* Header */}
+      <AppBar position="sticky" elevation={4} sx={{ bgcolor: 'white' }}>
+        <Toolbar>
+          <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center' }}>
+            <Typography 
+              variant="h6" 
+              component="div" 
+              sx={{ 
+                fontWeight: 'bold', 
+                color: 'primary.main',
+                display: { xs: 'none', sm: 'block' }
+              }}
+            >
+              Forwarder Panel
+            </Typography>
+            <Typography 
+              variant="h6" 
+              component="div" 
+              sx={{ 
+                fontWeight: 'bold', 
+                color: 'primary.main',
+                display: { xs: 'block', sm: 'none' }
+              }}
+            >
+              F-Panel
+            </Typography>
+            <Chip
+              label={`User: ${userId}`}
+              size="small"
+              sx={{ ml: 2, bgcolor: 'grey.100', color: 'text.secondary', fontWeight: 'bold' }}
+            />
+            {loading && (
+              <Box sx={{ ml: 2, display: 'flex', alignItems: 'center', color: 'primary.main' }}>
+                <CircularProgress size={16} color="inherit" sx={{ mr: 1 }} />
+                <Typography variant="caption">Loading Trips...</Typography>
+              </Box>
+            )}
+          </Box>
+          <Button
+            onClick={handleLogout}
+            variant="contained"
+            color="secondary"
+            size="small"
+            startIcon={<LogoutIcon />}
+          >
+            Logout
+          </Button>
+        </Toolbar>
+      </AppBar>
+
+      {/* Main Content */}
+      <Container maxWidth="xl">
+        <TripManagement
+  trips={trips}
+  onTripDeleted={triggerRefresh}
+  triggerRefresh={triggerRefresh}
+  currentPage={currentPage}
+  limit={limit}
+  totalPages={totalPages}
+  totalTrips={totalTrips}
+  onPageChange={handlePageChange}
+  onLimitChange={handleLimitChange}
+  lastTripId={lastTripId}
+  statusFilter={statusFilter}           // ✅ pass state
+  setStatusFilter={setStatusFilter}     // ✅ pass setter
+/>
+
+      </Container>
+
+    </Box>
+  );
+}
+
+
+// --- MAIN APP COMPONENT (AUTHENTICATION) ---
+
+const App = () => {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loading] = useState(false); // Can be used for initial load delay if needed
+
+  const handleLogin = useCallback(() => {
+    setIsAuthenticated(true);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    setIsAuthenticated(false);
+  }, []);
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      {isAuthenticated ? (
+        <Dashboard handleLogout={handleLogout} />
+      ) : (
+        <LoginScreen loading={loading} onLogin={handleLogin} />
+      )}
+    </ThemeProvider>
+  );
+};
+
+export default App;
