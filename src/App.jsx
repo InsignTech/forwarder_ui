@@ -358,6 +358,7 @@ const initialFormState = {
   type: 20, // Default to 20
   destination: "",
   date: new Date().toISOString().substring(0, 10), // YYYY-MM-DD
+  rate: 0,                 // <-- ensure rate exists and defaults to 0
   contactName: "",
   contactNumber: "",
   phoneNumber: "", // new
@@ -369,7 +370,7 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
   const [formData, setFormData] = useState(initialFormState);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-const [selectedLocation, setSelectedLocation] = useState(null); 
+  const [selectedLocation, setSelectedLocation] = useState(null);
 
   // location autocomplete state
   const [locQuery, setLocQuery] = useState("");
@@ -400,7 +401,6 @@ const [selectedLocation, setSelectedLocation] = useState(null);
   };
 
   // fetch location options when modal opens and when query changes (debounced)
- // fetch location options when modal opens and when query changes (debounced)
   useEffect(() => {
     if (!isOpen) {
       setLocationOptions([]);
@@ -410,15 +410,15 @@ const [selectedLocation, setSelectedLocation] = useState(null);
       return;
     }
 
-      try {
-        const userData = JSON.parse(localStorage.getItem('userData') || '{}');
-        setFormData(prev => ({
-          ...initialFormState,
-          phoneNumber: userData.phoneNumber || '',
-        }));
-      } catch (err) {
-        console.error('Error loading user data:', err);
-      }
+    try {
+      const userData = JSON.parse(localStorage.getItem('userData') || '{}');
+      setFormData(prev => ({
+        ...initialFormState,
+        phoneNumber: userData.phoneNumber ? String(userData.phoneNumber) : '',
+      }));
+    } catch (err) {
+      console.error('Error loading user data:', err);
+    }
 
     let active = true;
     let timer;
@@ -427,7 +427,6 @@ const [selectedLocation, setSelectedLocation] = useState(null);
       setLocLoading(true);
       try {
         const resp = await getLocationsWithRate(locQuery);
-        // response shape: { data: { locations: [ { locationName, cashRate20Ft, cashRate40Ft, ... } ] } }
         const list = resp?.data?.locations || resp?.data || [];
         if (active) setLocationOptions(list);
       } catch (err) {
@@ -445,17 +444,51 @@ const [selectedLocation, setSelectedLocation] = useState(null);
     };
   }, [isOpen, locQuery]);
 
+  const handleLocationSelect = (event, value) => {
+    if (!value) {
+      setSelectedLocation(null);
+      setFormData((prev) => ({ ...prev, destination: "", rate: 0 }));
+      return;
+    }
 
+    const locName = value.locationName || value.location || value.name || "";
+    const rateForType =
+      Number(formData.type) === 40
+        ? Number(value.cashRate40Ft || value.cashRate40 || 0)
+        : Number(value.cashRate20Ft || value.cashRate20 || 0);
 
-   const handleSubmit = async (e) => {
+    setSelectedLocation(value);
+    setFormData((prev) => ({ ...prev, destination: locName, rate: rateForType }));
+  };
+
+  const validatePhoneNumber = (number) => {
+    const cleaned = String(number).replace(/\D/g, ''); // Remove non-digits
+    return cleaned.length >= 10 && cleaned.length <= 12;
+  };
+
+  const generateTripId = () => {
+    const seq = lastTripId + 1;
+    return `TRIP-${String(seq).padStart(4, "0")}`;
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
-    console.log(formData)
-    // Validate required fields
-    formData.destination = selectedLocation.locationName;
-    if (!formData.destination || !formData.contactName || !formData.contactNumber) {
+    // compute destination and rate from selectedLocation if needed
+    const destination = selectedLocation?.locationName || formData.destination;
+    const rate =
+      formData.rate && Number(formData.rate) > 0
+        ? Number(formData.rate)
+        : selectedLocation
+        ? Number(formData.type) === 40
+          ? Number(selectedLocation.cashRate40Ft || selectedLocation.cashRate40 || 0)
+          : Number(selectedLocation.cashRate20Ft || selectedLocation.cashRate20 || 0)
+        : 0;
+
+    // Validate required fields (partyName optional)
+    if (!destination || !formData.contactName || !formData.contactNumber) {
       setError("Please fill required fields: Destination, Contact Name, Contact Number");
       setLoading(false);
       return;
@@ -471,30 +504,33 @@ const [selectedLocation, setSelectedLocation] = useState(null);
     try {
       // Get user data from localStorage
       const userData = JSON.parse(localStorage.getItem('userData') || '{}');
-      const companyId = userData.companyId?._id;
-      
+      const companyId = userData.companyId?._id || userData.companyId || null;
+      const creatorId = userData._id || MOCK_USER_ID; // use userData._id
+
       if (!companyId) {
         throw new Error('Company ID not found. Please login again.');
       }
 
       const newTrip = {
         companyId,
-        partyName: formData.partyName || '', // party name optional
+        partyName: formData.partyName || "", // optional
         type: Number(formData.type) || 20,
-        destination: formData.destination,
-        rate: Number(formData.rate) || 0,
+        destination,
+        rate: Number(rate) || 0,
         remarks: formData.remarks,
         contactName: formData.contactName,
         contactNumber: formData.contactNumber,
-        phoneNumber: userData.phoneNumber || '', // from userData
+        phoneNumber: userData.phoneNumber || formData.phoneNumber || '',
         count: Number(formData.count) || 1,
         date: formData.date,
+        tripBookingId: generateTripId(),
         status: "INQUEUE",
-        createdUserId: userData.userName || MOCK_USER_ID,
+        createdUserId: creatorId, // use _id
       };
 
       await addTrip(newTrip);
       setFormData(initialFormState);
+      setSelectedLocation(null);
       onTripAdded();
       onClose();
     } catch (err) {
@@ -505,29 +541,8 @@ const [selectedLocation, setSelectedLocation] = useState(null);
     }
   };
 
-  const validatePhoneNumber = (number) => {
-    const cleaned = number.replace(/\D/g, ''); // Remove non-digits
-    return cleaned.length >= 10 && cleaned.length <= 12;
-  };
-   const handleLocationSelect = (event, value) => {
-    if (!value) {
-      setSelectedLocation(null);
-      setFormData((prev) => ({ ...prev, destination: "", rate: 0 }));
-      return;
-    }
-
-    const locName = value.locationName || value.location || value.name || "";
-    const rateForType =
-      Number(formData.type) === 40
-        ? Number(value.cashRate40Ft || value.cashRate40 || 0)
-        : Number(value.cashRate20Ft || value.cashRate20 || 0);
-console.log(formData.type)
-console.log(rateForType)
-    setSelectedLocation(value);
-    setFormData((prev) => ({ ...prev, destination: locName, rate: rateForType }));
-  };
   return (
-      <Modal open={isOpen} onClose={onClose} aria-labelledby="trip-modal-title">
+    <Modal open={isOpen} onClose={onClose} aria-labelledby="trip-modal-title">
       <Box component="form" onSubmit={handleSubmit} sx={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: { xs: "95%", sm: 400, md: 550 }, bgcolor: "background.paper", boxShadow: 24, p: 4, borderRadius: 4, outline: "none" }}>
         <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3, borderBottom: "1px solid #eee" }}>
           <Typography id="trip-modal-title" variant="h5" sx={{ display: "flex", alignItems: "center", fontWeight: "bold", color: "primary.main" }}>
@@ -560,7 +575,7 @@ console.log(rateForType)
             loading={locLoading}
             onInputChange={(e, value) => setLocQuery(value)}
             onChange={handleLocationSelect}
-            isOptionEqualToValue={(option, value) => (option.locationName || option.name) === (value.locationName || value.name)}
+            isOptionEqualToValue={(option, value) => (option.locationName || option.name) === (value?.locationName || value?.name)}
             renderInput={(params) => (
               <TextField
                 {...params}
@@ -578,12 +593,12 @@ console.log(rateForType)
           <TextField label="Trip Date" name="date" type="date" value={formData.date} onChange={handleChange} fullWidth required variant="outlined" InputLabelProps={{ shrink: true }} />
 
           <TextField label="Contact Name" name="contactName" value={formData.contactName} onChange={handleChange} fullWidth required variant="outlined" />
-           <TextField
+          <TextField
             label="Contact Number"
             name="contactNumber"
             value={formData.contactNumber}
             onChange={(e) => {
-              const value = e.target.value.replace(/\D/g, ''); // Only allow digits
+              const value = String(e.target.value).replace(/\D/g, ''); // Only allow digits
               if (value.length <= 12) { // Prevent input longer than 12 digits
                 handleChange({
                   target: { name: 'contactNumber', value }
