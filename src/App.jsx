@@ -56,7 +56,7 @@ import axios from "axios";
 
 // --- CONFIGURATION AND API UTILITIES ---
 // IMPORTANT: Update this URL to match your local Node.js backend endpoint
-const API_BASE_URL = "http://localhost:5000/";
+const API_BASE_URL = "https://apis.fleetq.insigntechsolutions.com/";
 const MOCK_USER_ID = "forwarder-admin-user";
 
 // API Functions
@@ -107,7 +107,7 @@ const getLocationsWithRate = async (query = "") => {
 const loginUser = async (credentials) => {
   try {
     const response = await fetch(
-      `http://localhost:5000/user/app/forwarder/login`,
+      `https://apis.fleetq.insigntechsolutions.com/user/app/forwarder/login`,
       {
         method: "POST",
         headers: {
