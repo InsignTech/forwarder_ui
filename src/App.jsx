@@ -401,6 +401,7 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
   };
 
   // fetch location options when modal opens and when query changes (debounced)
+  // initialize form once when modal opens (do NOT reset on locQuery changes)
   useEffect(() => {
     if (!isOpen) {
       setLocationOptions([]);
@@ -411,15 +412,21 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
     }
 
     try {
-      const userData = JSON.parse(localStorage.getItem('userData') || '{}');
-      setFormData(prev => ({
-        ...initialFormState,
-        phoneNumber: userData.phoneNumber ? String(userData.phoneNumber) : '',
+      const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+      setFormData((prev) => ({
+        // preserve any already typed values (if reopening), but ensure phoneNumber is populated
+        ...prev,
+        phoneNumber: userData.phoneNumber ? String(userData.phoneNumber) : prev.phoneNumber || "",
       }));
     } catch (err) {
-      console.error('Error loading user data:', err);
+      console.error("Error loading user data:", err);
     }
+    // run only when modal open state changes
+  }, [isOpen]);
 
+  // fetch location options when query changes (debounced) — does NOT touch formData
+  useEffect(() => {
+    if (!isOpen) return;
     let active = true;
     let timer;
 
@@ -442,7 +449,7 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
       active = false;
       clearTimeout(timer);
     };
-  }, [isOpen, locQuery]);
+  }, [locQuery, isOpen]);
 
   const handleLocationSelect = (event, value) => {
     if (!value) {
