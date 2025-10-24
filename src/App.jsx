@@ -121,6 +121,18 @@ const loginUser = async (credentials) => {
   }
 };
 
+const searchTrips = async (searchQuery) => {
+  if (!searchQuery.trim()) return null;
+
+  const params = new URLSearchParams({
+    tripId: searchQuery,
+    companyName: searchQuery,
+  });
+
+  const url = `${API_BASE_URL}app/search-tripbooking?${params.toString()}`;
+  return apiFetch(url);
+};
+
 const fetchTrips = async ({ page = 1, limit = 10, status = "" } = {}) => {
   console.log("Fetching trips with params:", { page, limit, status });
   const params = new URLSearchParams({ page, limit });
@@ -603,10 +615,14 @@ const TripManagement = ({
   onPageChange,
   onLimitChange,
   lastTripId,
-  statusFilter, // <- use this
-  setStatusFilter, // <- use this
+  statusFilter,
+  setStatusFilter,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState(null);
 
   const handleStatusChange = (value) => {
     console.log(value);
@@ -618,7 +634,41 @@ const TripManagement = ({
   const [deleteConfirm, setDeleteConfirm] = useState(null); // { id: string, bookingId: string }
   const muiTheme = useTheme();
   const [viewDetails, setViewDetails] = useState(null);
-  // IMPORTANT: Filtering logic still applies to the currently *visible* page data,
+
+  const displayedTrips = searchResults || trips;
+
+  useEffect(() => {
+    let timer;
+    const doSearch = async () => {
+      if (!searchQuery.trim()) {
+        setSearchResults(null);
+        setSearchError(null);
+        return;
+      }
+
+      setIsSearching(true);
+      setSearchError(null);
+
+      try {
+        const response = await searchTrips(searchQuery);
+        setSearchResults(response?.data?.trips || []);
+      } catch (err) {
+        console.error("Search failed:", err);
+        setSearchError("Search failed. Please try again.");
+        setSearchResults(null);
+      } finally {
+        setIsSearching(false);
+      }
+    };
+
+    // Clear previous timer
+    clearTimeout(timer);
+    // Set new timer
+    timer = setTimeout(doSearch, 500);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const filteredTrips = useMemo(() => {
     const search = filter.toLowerCase();
     return trips
@@ -779,7 +829,7 @@ const TripManagement = ({
         Trip Management Dashboard
       </Typography>
 
-   <Box
+      <Box
         sx={{
           display: "flex",
           flexDirection: { xs: "column", sm: "row" },
@@ -792,12 +842,19 @@ const TripManagement = ({
         {/* Search Bar */}
         <TextField
           type="search"
-          placeholder="Search by ID, Party, or Destination..."
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Search by Trip ID or Company Name..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
           sx={{ width: { xs: "100%", sm: 300 } }}
           variant="outlined"
           size="small"
+          InputProps={{
+            endAdornment: isSearching && (
+              <InputAdornment position="end">
+                <CircularProgress size={20} />
+              </InputAdornment>
+            ),
+          }}
         />
 
         <Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
@@ -838,6 +895,21 @@ const TripManagement = ({
         </Box>
       </Box>
 
+      {searchError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {searchError}
+        </Alert>
+      )}
+
+      {searchQuery &&
+        !isSearching &&
+        !searchError &&
+        searchResults?.length === 0 && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            No results found for "{searchQuery}"
+          </Alert>
+        )}
+
       {/* Trip List - Table for Desktop, Cards for Mobile */}
       <Paper elevation={3}>
         <TableContainer sx={{ display: { xs: "none", md: "block" } }}>
@@ -871,8 +943,8 @@ const TripManagement = ({
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredTrips.length > 0 ? (
-                filteredTrips.map((trip) => {
+                          {displayedTrips && displayedTrips.length > 0 ? (
+                displayedTrips.map((trip) => {
                   const statusProps = getStatusProps(trip.status);
                   return (
                     <TableRow key={trip.id} hover>
@@ -938,67 +1010,68 @@ const TripManagement = ({
 
       {/* Mobile Cards View */}
       <Box sx={{ mt: 3, display: { xs: "block", md: "none" } }}>
-        {filteredTrips.length > 0 ? (
-          filteredTrips.map((trip) => (
+        {displayedTrips && displayedTrips.length > 0 ? (
+  displayedTrips.map((trip) => (
             <MobileTripCard key={trip.id} trip={trip} />
           ))
         ) : (
           <Alert severity="info" sx={{ mt: 2 }}>
-            {filter
-              ? "No trips match your search criteria on this page."
-              : "No trips loaded. Ensure your Node.js API is running at " +
-                API_BASE_URL}
+            {searchQuery.trim()
+      ? `No results found for "${searchQuery}"`
+      : "No trips loaded. Ensure your Node.js API is running at " +
+        API_BASE_URL}
           </Alert>
         )}
       </Box>
 
-      {/* --- PAGINATION CONTROLS --- */}
-      {totalTrips > 0 && (
-        <Box
-          sx={{
-            mt: 3,
-            display: "flex",
-            justifyContent: { xs: "center", md: "space-between" },
-            alignItems: "center",
-            flexDirection: { xs: "column", md: "row" },
-            gap: 2,
-          }}
-        >
-          {/* Rows per page selector and total count */}
-          <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-            <Typography variant="body2" color="text.secondary">
-              Rows per page:
-            </Typography>
-            <Select
-              value={limit}
-              onChange={onLimitChange}
-              size="small"
-              sx={{ borderRadius: 3, fontWeight: "bold" }}
-            >
-              {[5, 10, 25, 50].map((pageSize) => (
-                <MenuItem key={pageSize} value={pageSize}>
-                  {pageSize}
-                </MenuItem>
-              ))}
-            </Select>
-            <Typography variant="body2" color="text.secondary">
-              {totalTrips} Total Trips
-            </Typography>
-          </Box>
+   {!searchResults && totalTrips > 0 && (
+  // --- PAGINATION CONTROLS ---
+  <Box
+    sx={{
+      mt: 3,
+      display: "flex",
+      justifyContent: { xs: "center", md: "space-between" },
+      alignItems: "center",
+      flexDirection: { xs: "column", md: "row" },
+      gap: 2,
+    }}
+  >
+    {/* Rows per page selector and total count */}
+    <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+      <Typography variant="body2" color="text.secondary">
+        Rows per page:
+      </Typography>
+      <Select
+        value={limit}
+        onChange={onLimitChange}
+        size="small"
+        sx={{ borderRadius: 3, fontWeight: "bold" }}
+      >
+        {[5, 10, 25, 50].map((pageSize) => (
+          <MenuItem key={pageSize} value={pageSize}>
+            {pageSize}
+          </MenuItem>
+        ))}
+      </Select>
+      <Typography variant="body2" color="text.secondary">
+        {totalTrips} Total Trips
+      </Typography>
+    </Box>
 
-          {/* Pagination component */}
-          <Pagination
-            count={totalPages}
-            page={currentPage}
-            onChange={onPageChange}
-            color="primary"
-            showFirstButton
-            showLastButton
-            shape="rounded"
-            size="large"
-          />
-        </Box>
-      )}
+    {/* Pagination control */}
+    <Pagination
+      count={totalPages}
+      page={currentPage}
+      onChange={onPageChange}
+      color="primary"
+      showFirstButton
+      showLastButton
+      shape="rounded"
+      size="large"
+    />
+  </Box>
+)}
+
 
       <Dialog
         open={!!viewDetails}
