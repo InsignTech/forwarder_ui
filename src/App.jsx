@@ -39,7 +39,7 @@ import { Info as InfoIcon } from "@mui/icons-material";
 import {
   Logout as LogoutIcon,
   Add as AddIcon,
-  Delete as DeleteIcon,
+  Cancel as CancelIcon,
   LocalShipping as ShipIcon,
   Close as CloseIcon,
   Person as UserIcon,
@@ -148,7 +148,7 @@ const addTrip = async (tripData) =>
     body: JSON.stringify(tripData),
   });
 
-const deleteTrip = async (tripId) =>
+const cancelTrip = async (tripId) =>
   apiFetch(`${API_BASE_URL}/${tripId}`, {
     method: "DELETE",
   });
@@ -606,7 +606,7 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
 
 const TripManagement = ({
   trips,
-  onTripDeleted,
+  onTripCanceld,
   triggerRefresh,
   currentPage,
   limit,
@@ -631,7 +631,7 @@ const TripManagement = ({
   };
 
   const [filter, setFilter] = useState("");
-  const [deleteConfirm, setDeleteConfirm] = useState(null); // { id: string, bookingId: string }
+  const [cancelConfirm, setCancelConfirm] = useState(null); // { id: string, bookingId: string }
   const muiTheme = useTheme();
   const [viewDetails, setViewDetails] = useState(null);
 
@@ -682,25 +682,25 @@ const TripManagement = ({
       .sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [trips, filter]);
 
-  const handleDeleteConfirmed = useCallback(async () => {
-    if (!deleteConfirm) return;
+  const handleCancelConfirmed = useCallback(async () => {
+    if (!cancelConfirm) return;
 
-    const { id: tripId, bookingId: tripBookingId } = deleteConfirm;
+    const { id: tripId, bookingId: tripBookingId } = cancelConfirm;
 
     try {
-      await deleteTrip(tripId);
+      await cancelTrip(tripId);
       console.log(
-        `Trip ID ${tripId} (Booking ID ${tripBookingId}) successfully deleted!`
+        `Trip ID ${tripId} (Booking ID ${tripBookingId}) successfully canceld!`
       );
-      // ✅ Refresh the data after deletion
-      onTripDeleted();
+      // ✅ Refresh the data after cancellation
+      onTripCanceld();
     } catch (e) {
       console.error("Error removing document:", e);
       // TODO: show a user-friendly alert/snackbar here if needed
     } finally {
-      setDeleteConfirm(null);
+      setCancelConfirm(null);
     }
-  }, [deleteConfirm, onTripDeleted]);
+  }, [cancelConfirm, onTripCanceld]);
 
   const getStatusProps = (status) => {
     switch (status?.toLowerCase()) {
@@ -800,12 +800,12 @@ const TripManagement = ({
             variant="outlined"
             color="secondary"
             size="small"
-            startIcon={<DeleteIcon />}
+            startIcon={<CancelIcon />}
             onClick={() =>
-              setDeleteConfirm({ id: trip.id, bookingId: trip.tripBookingId })
+              setCancelConfirm({ id: trip.id, bookingId: trip.tripBookingId })
             }
           >
-            Delete
+            Cancel
           </Button>
         </Box>
       </Paper>
@@ -973,19 +973,19 @@ const TripManagement = ({
                           <InfoIcon />
                         </Button>
 
-                        {/* Delete Icon */}
+                        {/* Cancel Icon */}
                         <Button
                           color="error"
                           size="small"
                           onClick={() =>
-                            setDeleteConfirm({
+                            setCancelConfirm({
                               id: trip.id,
                               bookingId: trip.tripBookingId,
                             })
                           }
                           sx={{ p: 1, minWidth: 0, borderRadius: "50%" }}
                         >
-                          <DeleteIcon />
+                          <CancelIcon />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -1105,26 +1105,26 @@ const TripManagement = ({
         lastTripId={lastTripId}
       />
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!deleteConfirm} onClose={() => setDeleteConfirm(null)}>
-        <DialogTitle sx={{ color: "error.main" }}>Confirm Deletion</DialogTitle>
+      {/* Cancel Confirmation Dialog */}
+      <Dialog open={!!cancelConfirm} onClose={() => setCancelConfirm(null)}>
+        <DialogTitle sx={{ color: "error.main" }}>Confirm Cancellation</DialogTitle>
         <DialogContent dividers>
           <Typography>
-            Are you sure you want to delete Trip ID **{deleteConfirm?.bookingId}
+            Are you sure you want to cancel Trip ID **{cancelConfirm?.bookingId}
             **? This action cannot be undone.
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteConfirm(null)} variant="outlined">
+          <Button onClick={() => setCancelConfirm(null)} variant="outlined">
             Cancel
           </Button>
           <Button
-            onClick={handleDeleteConfirmed}
+            onClick={handleCancelConfirmed}
             color="error"
             variant="contained"
             autoFocus
           >
-            Delete
+            Cancel
           </Button>
         </DialogActions>
       </Dialog>
@@ -1276,7 +1276,7 @@ const Dashboard = ({ handleLogout, authUser }) => {
       <Container maxWidth="xl">
         <TripManagement
           trips={trips}
-          onTripDeleted={triggerRefresh}
+          onTripCanceld={triggerRefresh}
           triggerRefresh={triggerRefresh}
           currentPage={currentPage}
           limit={limit}
