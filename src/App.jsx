@@ -91,7 +91,27 @@ const apiFetch = async (url, options = {}) => {
  * Fetches trips with pagination parameters.
  */
 
+const loginUser = async (credentials) => {
+  try {
+    const response = await fetch(`http://localhost:5000/user/app/forwarder/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(credentials),
+    });
 
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.message || 'Login failed');
+    }
+
+    const data = await response.json();
+    return data;
+  } catch (error) {
+    throw new Error(error.message || 'Login failed');
+  }
+};
 
 
 const fetchTrips = async ({ page = 1, limit = 10, status = '' } = {}) => {
@@ -176,20 +196,33 @@ const theme = createTheme({
 
 // --- LOGIN SCREEN COMPONENT ---
 
-const LoginScreen = ({ onLogin, loading }) => {
-  const [username, setUsername] = useState('');
+const LoginScreen = ({ onLogin, loading: initialLoading }) => {
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(initialLoading);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
-    // Mock authentication
-    if (username === 'forwarder' && password === 'admin123') {
-      onLogin();
-    } else {
-     
-     setError('Invalid username or password.');
+    setLoading(true);
+
+    try {
+      // Send phoneNumber + password to the login endpoint
+      const response = await loginUser({ phoneNumber, password });
+
+      if (response.token) {
+        localStorage.setItem('authToken', response.token);
+      }
+      if (response.user) {
+        localStorage.setItem('userData', JSON.stringify(response.user));
+      }
+
+      onLogin(response);
+    } catch (err) {
+      setError(err.message || 'Invalid phone number or password');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -231,13 +264,13 @@ const LoginScreen = ({ onLogin, loading }) => {
 
         <Box component="form" onSubmit={handleLogin} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <TextField
-            label="Username"
+            label="Phone Number"
             variant="outlined"
-            type="text"
+            type="tel"
             required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="forwarder"
+            value={phoneNumber}
+            onChange={(e) => setPhoneNumber(e.target.value)}
+            disabled={loading}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -253,7 +286,7 @@ const LoginScreen = ({ onLogin, loading }) => {
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="admin123"
+            disabled={loading}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -271,7 +304,7 @@ const LoginScreen = ({ onLogin, loading }) => {
             disabled={loading}
             sx={{ mt: 1 }}
           >
-            Sign In
+            {loading ? 'Signing in...' : 'Sign In'}
           </Button>
         </Box>
       </Paper>
@@ -547,23 +580,24 @@ const [viewDetails, setViewDetails] = useState(null);
 
 
 
-  const handleDeleteConfirmed = useCallback(async () => {
-    if (!deleteConfirm) return;
+const handleDeleteConfirmed = useCallback(async () => {
+  if (!deleteConfirm) return;
 
-    const { id: tripId, bookingId: tripBookingId } = deleteConfirm;
+  const { id: tripId, bookingId: tripBookingId } = deleteConfirm;
 
-    try {
-      await deleteTrip(tripId);
-      console.log(`Trip ID ${tripBookingId} successfully deleted!`);
-      // After deletion, refresh the data. 
-      onTripDeleted(); 
-    } catch (e) {
-      console.error("Error removing document: ", e);
-      // In a real app, this would show a user-friendly error message box
-    } finally {
-      setDeleteConfirm(null);
-    }
-  }, [deleteConfirm, onTripDeleted]);
+  try {
+    await deleteTrip(tripId);
+    console.log(`Trip ID ${tripId} (Booking ID ${tripBookingId}) successfully deleted!`);
+    // ✅ Refresh the data after deletion
+    onTripDeleted();
+  } catch (e) {
+    console.error("Error removing document:", e);
+    // TODO: show a user-friendly alert/snackbar here if needed
+  } finally {
+    setDeleteConfirm(null);
+  }
+}, [deleteConfirm, onTripDeleted]);
+
 
 const getStatusProps = (status) => {
   switch (status?.toLowerCase()) {
@@ -1039,16 +1073,39 @@ useEffect(() => {
 // --- MAIN APP COMPONENT (AUTHENTICATION) ---
 
 const App = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [loading] = useState(false); // Can be used for initial load delay if needed
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    // Check if there's a stored token on initial load
+    return !!localStorage.getItem('authToken');
+  });
+  const [loading, setLoading] = useState(true);
 
-  const handleLogin = useCallback(() => {
+  useEffect(() => {
+    // Check token validity on app load
+    const token = localStorage.getItem('authToken');
+    if (token) {
+      // You could verify the token here if needed
+      setIsAuthenticated(true);
+    }
+    setLoading(false);
+  }, []);
+
+  const handleLogin = useCallback((loginResponse) => {
     setIsAuthenticated(true);
   }, []);
 
   const handleLogout = useCallback(() => {
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('userData');
     setIsAuthenticated(false);
   }, []);
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
 
   return (
     <ThemeProvider theme={theme}>
