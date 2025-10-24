@@ -32,6 +32,7 @@ import {
   Pagination,
   InputLabel,
   FormControl,
+  Autocomplete,
 } from "@mui/material";
 
 import { Info as InfoIcon } from "@mui/icons-material";
@@ -55,7 +56,7 @@ import axios from "axios";
 
 // --- CONFIGURATION AND API UTILITIES ---
 // IMPORTANT: Update this URL to match your local Node.js backend endpoint
-const API_BASE_URL = "http://localhost:5000/tripbooking/";
+const API_BASE_URL = "http://localhost:5000/";
 const MOCK_USER_ID = "forwarder-admin-user";
 
 // API Functions
@@ -90,6 +91,13 @@ const apiFetch = async (url, options = {}) => {
       }
     }
   }
+};
+
+const getLocationsWithRate = async (query = "") => {
+  const params = new URLSearchParams();
+  if (query) params.append("q", query);
+  const url = `${API_BASE_URL}locations/app/get-location-with-rate${query ? `?${params.toString()}` : ""}`;
+  return apiFetch(url);
 };
 
 /**
@@ -129,7 +137,7 @@ const searchTrips = async (searchQuery) => {
     companyName: searchQuery,
   });
 
-  const url = `${API_BASE_URL}app/search-tripbooking?${params.toString()}`;
+  const url = `${API_BASE_URL}tripbooking/app/search-tripbooking?${params.toString()}`;
   return apiFetch(url);
 };
 
@@ -138,12 +146,12 @@ const fetchTrips = async ({ page = 1, limit = 10, status = "" } = {}) => {
   const params = new URLSearchParams({ page, limit });
   if (status) params.append("status", status);
 
-  const url = `${API_BASE_URL}app/get-all-tripbooking?${params.toString()}`;
+  const url = `${API_BASE_URL}tripbooking/app/get-all-tripbooking?${params.toString()}`;
   return apiFetch(url);
 };
 
 const addTrip = async (tripData) =>
-  apiFetch(API_BASE_URL, {
+  apiFetch(`${API_BASE_URL}tripbooking`, {
     method: "POST",
     body: JSON.stringify(tripData),
   });
@@ -346,13 +354,14 @@ const LoginScreen = ({ onLogin, loading: initialLoading }) => {
 // --- TRIP FORM MODAL COMPONENT ---
 
 const initialFormState = {
-  companyNam: "",
+  partyName: "",
   type: 20, // Default to 20
   destination: "",
   date: new Date().toISOString().substring(0, 10), // YYYY-MM-DD
-  rate: 0,
   contactName: "",
   contactNumber: "",
+  phoneNumber: "", // new
+  count: 1,        // new
   remarks: "",
 };
 
@@ -360,240 +369,249 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
   const [formData, setFormData] = useState(initialFormState);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+const [selectedLocation, setSelectedLocation] = useState(null); 
+
+  // location autocomplete state
+  const [locQuery, setLocQuery] = useState("");
+  const [locationOptions, setLocationOptions] = useState([]);
+  const [locLoading, setLocLoading] = useState(false);
 
   const handleChange = (e) => {
-    const { name, value, type } = e.target;
+    const { name, value } = e.target;
+    if (name === "type") {
+      const newType = Number(value);
+      setFormData((prev) => ({
+        ...prev,
+        type: newType,
+        rate:
+          selectedLocation && newType === 40
+            ? Number(selectedLocation.cashRate40Ft || selectedLocation.cashRate40 || 0)
+            : selectedLocation
+            ? Number(selectedLocation.cashRate20Ft || selectedLocation.cashRate20 || 0)
+            : prev.rate,
+      }));
+      return;
+    }
+
     setFormData((prev) => ({
       ...prev,
-      // Ensure rate and type are handled as numbers correctly
-      [name]: name === "rate" || name === "type" ? Number(value) : value,
+      [name]: name === "rate" || name === "count" ? Number(value) : value,
     }));
   };
 
-  const generateTripId = () => {
-    // Generate next ID based on the highest existing ID number
-    const seq = lastTripId + 1;
-    return `TRIP-${String(seq).padStart(4, "0")}`;
-  };
+  // fetch location options when modal opens and when query changes (debounced)
+ // fetch location options when modal opens and when query changes (debounced)
+  useEffect(() => {
+    if (!isOpen) {
+      setLocationOptions([]);
+      setLocQuery("");
+      setSelectedLocation(null);
+      setFormData(initialFormState);
+      return;
+    }
 
-  const handleSubmit = async (e) => {
+      try {
+        const userData = JSON.parse(localStorage.getItem('userData') || '{}');
+        setFormData(prev => ({
+          ...initialFormState,
+          phoneNumber: userData.phoneNumber || '',
+        }));
+      } catch (err) {
+        console.error('Error loading user data:', err);
+      }
+
+    let active = true;
+    let timer;
+
+    const doFetch = async () => {
+      setLocLoading(true);
+      try {
+        const resp = await getLocationsWithRate(locQuery);
+        // response shape: { data: { locations: [ { locationName, cashRate20Ft, cashRate40Ft, ... } ] } }
+        const list = resp?.data?.locations || resp?.data || [];
+        if (active) setLocationOptions(list);
+      } catch (err) {
+        console.error("Failed to load locations:", err);
+        if (active) setLocationOptions([]);
+      } finally {
+        if (active) setLocLoading(false);
+      }
+    };
+
+    timer = setTimeout(doFetch, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isOpen, locQuery]);
+
+
+
+   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
-    // Basic validation
-    if (
-      !formData.partyName ||
-      !formData.destination ||
-      !formData.contactName ||
-      !formData.contactNumber
-    ) {
-      setError("Please fill out all required fields.");
+    console.log(formData)
+    // Validate required fields
+    formData.destination = selectedLocation.locationName;
+    if (!formData.destination || !formData.contactName || !formData.contactNumber) {
+      setError("Please fill required fields: Destination, Contact Name, Contact Number");
+      setLoading(false);
+      return;
+    }
+
+    // Validate contact number
+    if (!validatePhoneNumber(formData.contactNumber)) {
+      setError("Contact number must be between 10 and 12 digits");
       setLoading(false);
       return;
     }
 
     try {
+      // Get user data from localStorage
+      const userData = JSON.parse(localStorage.getItem('userData') || '{}');
+      const companyId = userData.companyId?._id;
+      
+      if (!companyId) {
+        throw new Error('Company ID not found. Please login again.');
+      }
+
       const newTrip = {
-        ...formData,
-        tripBookingId: generateTripId(),
-        status: "INQUEUE",
-        createdUserId: MOCK_USER_ID,
-        rate: Number(formData.rate) || 0,
+        companyId,
+        partyName: formData.partyName || '', // party name optional
         type: Number(formData.type) || 20,
+        destination: formData.destination,
+        rate: Number(formData.rate) || 0,
+        remarks: formData.remarks,
+        contactName: formData.contactName,
+        contactNumber: formData.contactNumber,
+        phoneNumber: userData.phoneNumber || '', // from userData
+        count: Number(formData.count) || 1,
+        date: formData.date,
+        status: "INQUEUE",
+        createdUserId: userData.userName || MOCK_USER_ID,
       };
 
       await addTrip(newTrip);
-
       setFormData(initialFormState);
-      onTripAdded(); // Notify parent to refresh data
+      onTripAdded();
       onClose();
     } catch (err) {
-      console.error("Error adding document: ", err);
-      setError(
-        `Failed to add trip: ${err.message}. Check your Node.js console.`
-      );
+      console.error("Error adding trip:", err);
+      setError(err.message || 'Failed to add trip');
     } finally {
       setLoading(false);
     }
   };
 
+  const validatePhoneNumber = (number) => {
+    const cleaned = number.replace(/\D/g, ''); // Remove non-digits
+    return cleaned.length >= 10 && cleaned.length <= 12;
+  };
+   const handleLocationSelect = (event, value) => {
+    if (!value) {
+      setSelectedLocation(null);
+      setFormData((prev) => ({ ...prev, destination: "", rate: 0 }));
+      return;
+    }
+
+    const locName = value.locationName || value.location || value.name || "";
+    const rateForType =
+      Number(formData.type) === 40
+        ? Number(value.cashRate40Ft || value.cashRate40 || 0)
+        : Number(value.cashRate20Ft || value.cashRate20 || 0);
+console.log(formData.type)
+console.log(rateForType)
+    setSelectedLocation(value);
+    setFormData((prev) => ({ ...prev, destination: locName, rate: rateForType }));
+  };
   return (
-    <Modal
-      open={isOpen}
-      onClose={onClose}
-      aria-labelledby="trip-modal-title"
-      aria-describedby="trip-modal-description"
-    >
-      <Box
-        component="form"
-        onSubmit={handleSubmit}
-        sx={{
-          position: "absolute",
-          top: "50%",
-          left: "50%",
-          transform: "translate(-50%, -50%)",
-          width: { xs: "95%", sm: 400, md: 550 },
-          bgcolor: "background.paper",
-          boxShadow: 24,
-          p: 4,
-          borderRadius: 4,
-          outline: "none",
-        }}
-      >
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            mb: 3,
-            borderBottom: "1px solid #eee",
-          }}
-        >
-          <Typography
-            id="trip-modal-title"
-            variant="h5"
-            component="h2"
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              fontWeight: "bold",
-              color: "primary.main",
-            }}
-          >
-            <AddIcon sx={{ mr: 1 }} />
-            Book New Trip
+      <Modal open={isOpen} onClose={onClose} aria-labelledby="trip-modal-title">
+      <Box component="form" onSubmit={handleSubmit} sx={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: { xs: "95%", sm: 400, md: 550 }, bgcolor: "background.paper", boxShadow: 24, p: 4, borderRadius: 4, outline: "none" }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3, borderBottom: "1px solid #eee" }}>
+          <Typography id="trip-modal-title" variant="h5" sx={{ display: "flex", alignItems: "center", fontWeight: "bold", color: "primary.main" }}>
+            <AddIcon sx={{ mr: 1 }} /> Book New Trip
           </Typography>
-          <Button
-            onClick={onClose}
-            sx={{ minWidth: 0, p: 1, borderRadius: "50%" }}
-          >
-            <CloseIcon />
-          </Button>
+          <Button onClick={onClose} sx={{ minWidth: 0, p: 1, borderRadius: "50%" }}><CloseIcon /></Button>
         </Box>
 
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-        <Box
-          sx={{
-            display: "grid",
-            gap: 2,
-            gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-          }}
-        >
-          <TextField
-            label="Party Name"
+        <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+         <TextField 
+            label="Party Name (Optional)"
             name="partyName"
             value={formData.partyName}
             onChange={handleChange}
             fullWidth
-            required
             variant="outlined"
           />
-          <TextField
-            select
-            label="Container Type"
-            name="type"
-            value={formData.type}
-            onChange={handleChange}
-            fullWidth
-            required
-            variant="outlined"
-          >
+
+          <TextField select label="Container Type" name="type" value={formData.type} onChange={handleChange} fullWidth required variant="outlined">
             <MenuItem value={20}>20 Feet</MenuItem>
             <MenuItem value={40}>40 Feet</MenuItem>
           </TextField>
 
-          <TextField
-            label="Destination"
-            name="destination"
-            value={formData.destination}
-            onChange={handleChange}
+          <Autocomplete
             fullWidth
-            required
-            variant="outlined"
-          />
-          <TextField
-            label="Trip Date"
-            name="date"
-            type="date"
-            value={formData.date}
-            onChange={handleChange}
-            fullWidth
-            required
-            variant="outlined"
-            InputLabelProps={{ shrink: true }}
+            options={locationOptions}
+            getOptionLabel={(opt) => typeof opt === "string" ? opt : opt.locationName || opt.name || opt.location || ""}
+            loading={locLoading}
+            onInputChange={(e, value) => setLocQuery(value)}
+            onChange={handleLocationSelect}
+            isOptionEqualToValue={(option, value) => (option.locationName || option.name) === (value.locationName || value.name)}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Destination (search)"
+                required
+                variant="outlined"
+                InputProps={{
+                  ...params.InputProps,
+                  endAdornment: <> {locLoading ? <CircularProgress size={18} /> : null} {params.InputProps.endAdornment} </>
+                }}
+              />
+            )}
           />
 
-          <TextField
-            label="Contact Name"
-            name="contactName"
-            value={formData.contactName}
-            onChange={handleChange}
-            fullWidth
-            required
-            variant="outlined"
-          />
-          <TextField
+          <TextField label="Trip Date" name="date" type="date" value={formData.date} onChange={handleChange} fullWidth required variant="outlined" InputLabelProps={{ shrink: true }} />
+
+          <TextField label="Contact Name" name="contactName" value={formData.contactName} onChange={handleChange} fullWidth required variant="outlined" />
+           <TextField
             label="Contact Number"
             name="contactNumber"
             value={formData.contactNumber}
-            onChange={handleChange}
+            onChange={(e) => {
+              const value = e.target.value.replace(/\D/g, ''); // Only allow digits
+              if (value.length <= 12) { // Prevent input longer than 12 digits
+                handleChange({
+                  target: { name: 'contactNumber', value }
+                });
+              }
+            }}
+            error={formData.contactNumber && !validatePhoneNumber(formData.contactNumber)}
+            helperText={formData.contactNumber && !validatePhoneNumber(formData.contactNumber) 
+              ? "Must be 10-12 digits" 
+              : ""}
             fullWidth
             required
             variant="outlined"
+            inputProps={{
+              pattern: "[0-9]*",
+              inputMode: "numeric"
+            }}
           />
+        
+          <TextField label="Count" name="count" type="number" value={formData.count} onChange={handleChange} fullWidth required variant="outlined" inputProps={{ min: 1 }} />
 
-          <TextField
-            label="Rate (Currency)"
-            name="rate"
-            type="number"
-            value={formData.rate}
-            onChange={handleChange}
-            fullWidth
-            required
-            variant="outlined"
-            inputProps={{ min: 0 }}
-          />
-          <TextField
-            label="Remarks (Optional)"
-            name="remarks"
-            multiline
-            rows={2}
-            value={formData.remarks}
-            onChange={handleChange}
-            fullWidth
-            variant="outlined"
-            sx={{ gridColumn: { xs: "span 1", sm: "span 2" } }}
-          />
+          <TextField label="Rate (Currency)" name="rate" type="number" value={formData.rate} onChange={handleChange} fullWidth required variant="outlined" inputProps={{ min: 0 }} sx={{ gridColumn: { xs: "span 1", sm: "span 1" } }} />
+          <TextField label="Remarks (Optional)" name="remarks" multiline rows={2} value={formData.remarks} onChange={handleChange} fullWidth variant="outlined" sx={{ gridColumn: { xs: "span 1", sm: "span 2" } }} />
         </Box>
 
         <Box sx={{ pt: 3, display: "flex", justifyContent: "flex-end" }}>
-          <Button
-            onClick={onClose}
-            variant="outlined"
-            sx={{ mr: 2, color: "text.primary", borderColor: "grey.300" }}
-            disabled={loading}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            color="primary"
-            disabled={loading}
-            startIcon={
-              loading ? (
-                <CircularProgress size={20} color="inherit" />
-              ) : (
-                <AddIcon />
-              )
-            }
-          >
+          <Button onClick={onClose} variant="outlined" sx={{ mr: 2, color: "text.primary", borderColor: "grey.300" }} disabled={loading}>Cancel</Button>
+          <Button type="submit" variant="contained" color="primary" disabled={loading} startIcon={loading ? <CircularProgress size={20} color="inherit" /> : <AddIcon />}>
             {loading ? "Saving..." : "Save Trip"}
           </Button>
         </Box>
