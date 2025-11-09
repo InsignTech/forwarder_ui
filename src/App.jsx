@@ -53,7 +53,7 @@ import {
   Block,
 } from "@mui/icons-material";
 import axios from "axios";
-
+import { toast, ToastContainer } from "react-toastify";
 // --- CONFIGURATION AND API UTILITIES ---
 // IMPORTANT: Update this URL to match your local Node.js backend endpoint
 const API_BASE_URL = "https://apis.fleetq.insigntechsolutions.com/";
@@ -156,10 +156,19 @@ const addTrip = async (tripData) =>
     body: JSON.stringify(tripData),
   });
 
-const cancelTrip = async (tripId) =>
-  apiFetch(`${API_BASE_URL}/${tripId}`, {
-    method: "DELETE",
+const cancelTrip = async (tripId,remarks) =>{
+   const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+   const phoneNumber = userData.phoneNumber ? String(userData.phoneNumber) : prev.phoneNumber || "";
+   if(!tripId){
+     throw new Error("Trip ID is required for cancellation") }
+   if(!phoneNumber){
+     throw new Error("Phone number is required for cancellation")    }
+
+  apiFetch(`${API_BASE_URL}tripbooking/cancel-trip-booking`, {
+    method: "POST",
+    body: JSON.stringify({ remarks, tripBookingId: tripId , phoneNumber}),
   });
+}
 
 // Utility for simple date formatting
 const formatDate = (dateString) => {
@@ -723,19 +732,24 @@ const TripManagement = ({
   }, [trips, filter]);
 
   const handleCancelConfirmed = useCallback(async () => {
+
     if (!cancelConfirm) return;
 
-    const { id: tripId, bookingId: tripBookingId } = cancelConfirm;
-
+    const { id: tripId, bookingId: tripBookingId, popupRemarks } = cancelConfirm;
+        const remarks = (popupRemarks && String(popupRemarks).trim()) || "Cancelled by forwarder";
+   console.log("Cancelling trip:", tripId, tripBookingId);
+   console.log("Current cancelConfirm state:", cancelConfirm);
     try {
-      await cancelTrip(tripId);
+      await cancelTrip(tripBookingId, remarks);
       console.log(
         `Trip ID ${tripId} (Booking ID ${tripBookingId}) successfully canceld!`
       );
+      toast.success("Trip cancelled");
       // ✅ Refresh the data after cancellation
       onTripCanceld();
     } catch (e) {
       console.error("Error removing document:", e);
+      toast.error(`Failed to cancel trip: ${e.message}`);
       // TODO: show a user-friendly alert/snackbar here if needed
     } finally {
       setCancelConfirm(null);
@@ -840,9 +854,12 @@ const TripManagement = ({
             variant="outlined"
             color="secondary"
             size="small"
+            disabled={trip.status.toLowerCase() === "cancelled" || trip.status.toLowerCase() === "completed" 
+              || trip.status.toLowerCase() === "rejected" || trip.status.toLowerCase() === "autocancelled"
+            }
             startIcon={<CancelIcon />}
             onClick={() =>
-              setCancelConfirm({ id: trip.id, bookingId: trip.tripBookingId })
+              setCancelConfirm({ id: trip._id, bookingId: trip.tripBookingId })
             }
           >
             Cancel
@@ -987,7 +1004,7 @@ const TripManagement = ({
                 displayedTrips.map((trip) => {
                   const statusProps = getStatusProps(trip.status);
                   return (
-                    <TableRow key={trip.id} hover>
+                    <TableRow key={trip._id} hover>
                       <TableCell component="th" scope="row">
                         {trip.tripBookingId || "N/A"}
                       </TableCell>
@@ -1019,10 +1036,13 @@ const TripManagement = ({
                           size="small"
                           onClick={() =>
                             setCancelConfirm({
-                              id: trip.id,
+                              id: trip._id,
                               bookingId: trip.tripBookingId,
                             })
                           }
+                           disabled={trip.status.toLowerCase() === "cancelled" || trip.status.toLowerCase() === "completed" 
+              || trip.status.toLowerCase() === "rejected" || trip.status.toLowerCase() === "autocancelled"
+            }
                           sx={{ p: 1, minWidth: 0, borderRadius: "50%" }}
                         >
                           <CancelIcon />
@@ -1037,8 +1057,7 @@ const TripManagement = ({
                     <Typography color="text.secondary">
                       {filter
                         ? "No trips match your search criteria on this page."
-                        : "No trips loaded. Ensure your Node.js API is running at " +
-                          API_BASE_URL}
+                        : "No trips loaded"}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -1052,7 +1071,7 @@ const TripManagement = ({
       <Box sx={{ mt: 3, display: { xs: "block", md: "none" } }}>
         {displayedTrips && displayedTrips.length > 0 ? (
   displayedTrips.map((trip) => (
-            <MobileTripCard key={trip.id} trip={trip} />
+            <MobileTripCard key={trip._id} trip={trip} />
           ))
         ) : (
           <Alert severity="info" sx={{ mt: 2 }}>
@@ -1146,17 +1165,29 @@ const TripManagement = ({
       />
 
       {/* Cancel Confirmation Dialog */}
-      <Dialog open={!!cancelConfirm} onClose={() => setCancelConfirm(null)}>
+           <Dialog open={!!cancelConfirm} onClose={() => setCancelConfirm(null)}>
         <DialogTitle sx={{ color: "error.main" }}>Confirm Cancellation</DialogTitle>
         <DialogContent dividers>
-          <Typography>
-            Are you sure you want to cancel Trip ID **{cancelConfirm?.bookingId}
-            **? This action cannot be undone.
+          <Typography sx={{ mb: 2 }}>
+            Are you sure you want to cancel Trip ID <strong>{cancelConfirm?.bookingId}</strong>? This action cannot be undone.
           </Typography>
+
+          {/* Optional remarks input (not mandatory) */}
+          <TextField
+            label="Remarks (optional)"
+            fullWidth
+            multiline
+            rows={3}
+            value={cancelConfirm?.remarks || ""}
+            onChange={(e) =>
+              setCancelConfirm((prev) => ({ ...(prev || {}), remarks: e.target.value }))
+            }
+            placeholder="Add remarks (optional) - default will be used if left empty"
+          />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCancelConfirm(null)} variant="outlined">
-            Cancel
+            Close
           </Button>
           <Button
             onClick={handleCancelConfirmed}
@@ -1185,7 +1216,7 @@ const Dashboard = ({ handleLogout, authUser }) => {
   const [totalTrips, setTotalTrips] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   // --------------------------
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("inqueue");
   const userName = authUser?.userName || "Unknown User";
 
   const userId = MOCK_USER_ID;
@@ -1222,13 +1253,23 @@ const Dashboard = ({ handleLogout, authUser }) => {
           limit,
           status: statusFilter, // ✅ Pass the status here
         });
+const payload = data?.data ?? null;
 
-        setTrips(data.data.trips || []);
-        setTotalTrips(data.data.total || 0);
-        setTotalPages(data.data.totalPages || 0);
-        setCurrentPage(data.data.page || 1);
+if(!data.data){
+  toast.error("No trip bookings found");
+}
+
+        setTrips(payload?.trips || []);
+        setTotalTrips(payload?.total || 0);
+        setTotalPages(payload?.totalPages || 0);
+        setCurrentPage(payload?.page || 1);
       } catch (e) {
+        console.log(e)
         console.error("Failed to load trips from API:", e);
+        toast.error("Failed to load trips. Please try again.");
+          setTrips([]);
+        setTotalTrips(0);
+        setTotalPages(0);
       } finally {
         setLoading(false);
       }
@@ -1389,6 +1430,7 @@ const App = () => {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} newestOnTop closeOnClick pauseOnHover draggable pauseOnFocusLoss />
       {isAuthenticated ? (
         <Dashboard handleLogout={handleLogout} authUser={authUser} />
       ) : (
