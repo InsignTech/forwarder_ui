@@ -606,7 +606,7 @@ const TripFormModal = ({ isOpen, onClose, onTripAdded, lastTripId }) => {
             )}
           />
 
-          <TextField label="Trip Date" name="date" type="date" value={formData.date} onChange={handleChange} fullWidth required variant="outlined" InputLabelProps={{ shrink: true }} />
+          <TextField label="Trip Date" disabled name="date" type="date" value={formData.date} onChange={handleChange} fullWidth required variant="outlined" InputLabelProps={{ shrink: true }} />
 
           <TextField label="Contact Name" name="contactName" value={formData.contactName} onChange={handleChange} fullWidth required variant="outlined" />
           <TextField
@@ -755,6 +755,28 @@ const TripManagement = ({
       setCancelConfirm(null);
     }
   }, [cancelConfirm, onTripCanceld]);
+
+
+  const formatTripDetails = (trip) => {
+  const relevantDetails = {
+    "_id": trip._id,
+    "Trip ID": trip.tripBookingId,
+    "Company": trip.companyId?.name || "N/A",
+    "Party Name": trip.partyName || "N/A",
+    "Container Type": `${trip.type} Feet`,
+    "Destination": trip.destination,
+    "Date": formatDate(trip.date),
+    "Status": trip.status?.toUpperCase() || "N/A",
+    "Rate": `₹${trip.rate}`,
+    "Contact Name": trip.contactName,
+    "Contact Number": trip.contactNumber,
+    "Remarks": trip.remarks || "N/A",
+    "Created By": trip.createdBy,
+    "Created At": formatDate(trip.createdAt),
+    "Updated At": formatDate(trip.updatedAt)
+  };
+  return relevantDetails;
+};
 
   const getStatusProps = (status) => {
     switch (status?.toLowerCase()) {
@@ -1132,30 +1154,57 @@ const TripManagement = ({
 )}
 
 
-      <Dialog
-        open={!!viewDetails}
-        onClose={() => setViewDetails(null)}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>Trip Details: {viewDetails?.tripBookingId}</DialogTitle>
-        <DialogContent dividers>
-          {viewDetails && (
-            <Box sx={{ display: "grid", gap: 1 }}>
-              {Object.entries(viewDetails).map(([key, value]) => (
-                <Typography key={key} variant="body2">
-                  <strong>{key}:</strong> {value ? value.toString() : "N/A"}
-                </Typography>
-              ))}
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setViewDetails(null)} variant="outlined">
-            Close
-          </Button>
-        </DialogActions>
-      </Dialog>
+     <Dialog
+  open={!!viewDetails}
+  onClose={() => setViewDetails(null)}
+  maxWidth="sm"
+  fullWidth
+>
+  <DialogTitle>
+    Trip Details: {viewDetails?.tripBookingId}
+    <Chip
+      label={viewDetails?.status?.toUpperCase() || "N/A"}
+      color={getStatusProps(viewDetails?.status).color}
+      size="small"
+      sx={{ ml: 2 }}
+    />
+  </DialogTitle>
+  <DialogContent dividers>
+    {viewDetails && (
+      <Box sx={{ display: "grid", gap: 2 }}>
+        {Object.entries(formatTripDetails(viewDetails)).map(([key, value]) => (
+          <Box 
+            key={key} 
+            sx={{ 
+              display: "flex", 
+              borderBottom: "1px solid #eee",
+              py: 1
+            }}
+          >
+            <Typography 
+              variant="body1" 
+              sx={{ 
+                fontWeight: "bold", 
+                width: "140px",
+                color: "text.secondary"
+              }}
+            >
+              {key}:
+            </Typography>
+            <Typography variant="body1" sx={{ flex: 1 }}>
+              {value}
+            </Typography>
+          </Box>
+        ))}
+      </Box>
+    )}
+  </DialogContent>
+  <DialogActions>
+    <Button onClick={() => setViewDetails(null)} variant="outlined">
+      Close
+    </Button>
+  </DialogActions>
+</Dialog>
 
       <TripFormModal
         isOpen={isModalOpen}
